@@ -150,10 +150,18 @@
           </div>
           <div class="p-3 rounded-lg" style="background:var(--bg-3);border:1px solid var(--bg-4)">
             <div class="text-[10.5px] text-[var(--text-3)] uppercase tracking-wide mb-1">Variation (est.)</div>
-            <div class="font-display font-bold text-[18px]" :class="calcVariation >= 0 ? 'text-positive' : 'text-negative'">
-              {{ calcVariation >= 0 ? '+' : '' }}{{ fmt(calcVariation) }} L
+            <div v-if="calcVariation === null" class="font-display font-bold text-[18px] text-[var(--text-3)]">—</div>
+            <div v-else class="font-display font-bold text-[18px]" :class="calcVariation >= 0 ? 'text-positive' : 'text-negative'">
+              {{ calcVariation > 0 ? '+' : '' }}{{ fmt(calcVariation) }} L
             </div>
           </div>
+        </div>
+        <div v-if="calcDipSale !== null" class="text-[11.5px] text-[var(--text-3)] -mt-2 px-1 font-mono-custom">
+          Dip sale = {{ fmt(num(form.open) ?? 0) }} + {{ fmt(num(form.recv) ?? 0) }} − {{ fmt(num(form.close)) }} = {{ fmt(calcDipSale) }} L
+          <template v-if="calcVariation !== null">
+            · Variation = {{ fmt(formSaleBase) }} ({{ num(form.sale) !== null ? 'actual' : 'recorded' }} sale) − {{ fmt(calcDipSale) }} = {{ calcVariation > 0 ? '+' : '' }}{{ fmt(calcVariation) }} L
+            <span v-if="formVariationPct !== null">({{ fmt(formVariationPct, 3) }}%)</span>
+          </template>
         </div>
 
         <div v-if="formVariationAlert" class="p-3 rounded-lg flex items-start gap-2 text-[12.5px]" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.35);color:#ef4444">
@@ -163,7 +171,7 @@
             <div class="text-[11.5px] opacity-90">Please re-check the dip readings. If you save, the owner will be notified by email.</div>
           </div>
         </div>
-        <p v-else-if="formSaleBase === 0 && form.close !== null" class="text-[11.5px] text-[var(--text-3)]">
+        <p v-else-if="!formSaleBase && calcDipSale !== null" class="text-[11.5px] text-[var(--text-3)]">
           No sale recorded for this date yet — variation % can't be checked.
         </p>
 
@@ -297,23 +305,35 @@ const form = reactive({
   date:'', fuelType:'MS', open:null, recv:null, close:null, sale:null, remarks:''
 })
 
-const calcNetStock  = computed(() => (form.open||0) + (form.recv||0))
+// v-model.number yields '' (not null) for a cleared input — treat both as "not entered"
+const num     = (v) => (v === null || v === '' || v === undefined || Number.isNaN(Number(v))) ? null : Number(v)
+const round2  = (v) => Math.round((v + Number.EPSILON) * 100) / 100
+
+// Same formula as StockController::present():
+//   dip sale  = opening + received − closing   (what physically left the tank)
+//   variation = recorded/actual sale − dip sale (+ gain, − loss), rounded to 2dp
+function variationOf({ open, recv, close, sale }) {
+  const o = num(open), c = num(close), s = num(sale)
+  if (o === null || c === null) return { dipSale: null, variation: null, pct: null }
+  const dipSale   = round2(o + (num(recv) ?? 0) - c)
+  if (!s) return { dipSale, variation: null, pct: null }   // no sale → % meaningless
+  const variation = round2(s - dipSale)
+  return { dipSale, variation, pct: Math.round(Math.abs(variation) / s * 100 * 1000) / 1000 }
+}
+
+const calcNetStock  = computed(() => round2((num(form.open) ?? 0) + (num(form.recv) ?? 0)))
 // Blank "Actual Sale" means the server uses the sale already recorded for the day
-const formSaleBase  = computed(() => (form.sale !== null && form.sale !== '') ? Number(form.sale) : Number(lastClosing.recordedSale || 0))
-const calcVariation = computed(() => formSaleBase.value - (calcNetStock.value - (form.close||0)))
+const formSaleBase  = computed(() => num(form.sale) ?? Number(lastClosing.recordedSale || 0))
+const formCalc      = computed(() => variationOf({ ...form, sale: formSaleBase.value }))
+const calcDipSale   = computed(() => formCalc.value.dipSale)
+const calcVariation = computed(() => formCalc.value.variation)
 
 // ── Variation alert: |variation| above this % of the day's sale ──
 const thresholdPct = ref(0.06)
-const pctOf        = (variation, sale) => sale > 0 ? Math.abs(variation) / sale * 100 : null
-
-const formVariationPct   = computed(() => form.close === null ? null : pctOf(calcVariation.value, formSaleBase.value))
+const formVariationPct   = computed(() => formCalc.value.pct)
 const formVariationAlert = computed(() => formVariationPct.value !== null && formVariationPct.value > thresholdPct.value)
 
-const editVariationPct   = computed(() => {
-  const r = editRow.value
-  if (!r) return null
-  return pctOf(Number(r.sale || 0) - ((r.open || 0) + (r.recv || 0) - (r.close || 0)), Number(r.sale || 0))
-})
+const editVariationPct   = computed(() => editRow.value ? variationOf(editRow.value).pct : null)
 const editVariationAlert = computed(() => editVariationPct.value !== null && editVariationPct.value > thresholdPct.value)
 
 function warnIfAlert(entry) {

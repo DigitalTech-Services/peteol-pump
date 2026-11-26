@@ -146,6 +146,18 @@
               <span class="text-[13px] text-[var(--text-2)]">Total Collection</span>
               <span class="amt text-positive">₹{{ fmt(calc_collection) }}</span>
             </div>
+            <div class="flex justify-between items-center py-2.5 px-3 rounded-lg" style="background:var(--bg-3)" :style="{ border: '1px solid ' + (calc_variation === 0 ? 'var(--bg-4)' : calc_variation > 0 ? '#10b981' : '#ef4444') }">
+              <span class="text-[14px] font-semibold text-[var(--text)] flex items-center gap-2">
+                Variation
+                <span class="text-[11px] font-normal text-[var(--text-3)]">(Collection − Revenue)</span>
+                <span v-if="calc_variation > 0" class="badge badge-green text-[10.5px]">Excess</span>
+                <span v-else-if="calc_variation < 0" class="badge badge-red text-[10.5px]">Short</span>
+                <span v-else-if="calc_revenue > 0" class="badge badge-green text-[10.5px]">Matched</span>
+              </span>
+              <span class="amt-lg" :class="calc_variation > 0 ? 'text-positive' : calc_variation < 0 ? 'text-negative' : ''">
+                {{ calc_variation > 0 ? '+' : calc_variation < 0 ? '−' : '' }}₹{{ fmt(Math.abs(calc_variation)) }}
+              </span>
+            </div>
             <div class="flex justify-between py-2.5 px-3 rounded-lg" style="background:var(--bg-3); border:1px solid var(--bg-4)">
               <span class="text-[14px] font-semibold text-[var(--text)]">Cash Balance</span>
               <span class="amt-lg" :class="calc_balance >= 0 ? 'text-positive' : 'text-negative'">₹{{ fmt(calc_balance) }}</span>
@@ -260,6 +272,9 @@ const calc_speedRev = computed(() => Math.max(0, (form.speedVolume || 0) - (form
 const calc_revenue  = computed(() => calc_msRev.value + calc_hsdRev.value + calc_speedRev.value)
 const calc_collection = computed(() => (form.cash||0) + (form.card||0) + (form.phonePe||0) + (form.creditSale||0))
 const calc_balance  = computed(() => calc_collection.value - (form.expenses || 0))
+// Variation: how far the collected amount is from what the fuel sold should
+// have brought in. Rounded to paise so float noise doesn't show as a variation.
+const calc_variation = computed(() => Math.round((calc_collection.value - calc_revenue.value) * 100) / 100)
 
 // ── Validation ── shown once Save is pressed, then live as fields are fixed
 const pad        = (n) => String(n).padStart(2, '0')

@@ -35,7 +35,8 @@
       <div v-if="store.loading" class="p-8 text-center text-[var(--text-3)] text-[13px]">Loading meter readings…</div>
 
       <!-- Error state -->
-      <div v-else-if="store.error" class="p-6 text-center text-red-400 text-[13px]">{{ store.error }}</div>
+      <!-- Only when there's nothing to list — never hide loaded readings behind an error -->
+      <div v-else-if="store.error && !store.readings.length" class="p-6 text-center text-red-400 text-[13px]">{{ store.error }}</div>
 
       <!-- No nozzles configured for this fuel type -->
       <div v-else-if="!tabNozzles.length" class="p-8 text-center text-[var(--text-3)] text-[13px]">
@@ -128,8 +129,8 @@
       <template #footer>
         <div class="flex justify-end gap-3">
           <button class="btn btn-ghost px-6" @click="showAdd = false">Cancel</button>
-          <button class="btn btn-primary px-8 flex items-center gap-1.5" @click="saveMeterReading" :disabled="store.loading">
-            <RotateCw v-if="store.loading" :size="14" class="animate-spin" /><Save v-else :size="14" /> Save Reading
+          <button class="btn btn-primary px-8 flex items-center gap-1.5" @click="saveMeterReading" :disabled="store.saving">
+            <RotateCw v-if="store.saving" :size="14" class="animate-spin" /><Save v-else :size="14" /> Save Reading
           </button>
         </div>
       </template>
@@ -154,8 +155,8 @@
       <template #footer>
         <div class="flex justify-end gap-3">
           <button class="btn btn-ghost px-6" @click="showEdit = false">Cancel</button>
-          <button class="btn btn-primary px-8 flex items-center gap-1.5" @click="saveEdit" :disabled="store.loading">
-            <RotateCw v-if="store.loading" :size="14" class="animate-spin" /><Save v-else :size="14" /> Update
+          <button class="btn btn-primary px-8 flex items-center gap-1.5" @click="saveEdit" :disabled="store.saving">
+            <RotateCw v-if="store.saving" :size="14" class="animate-spin" /><Save v-else :size="14" /> Update
           </button>
         </div>
       </template>

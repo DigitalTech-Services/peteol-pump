@@ -1,10 +1,14 @@
 import { defineStore } from 'pinia'
 import { meterApi } from '@/services/api'
 
+// Backend upper-cases nozzle IDs on meter readings but nozzle config may hold
+// them as typed (e.g. 'ms-01'), so key everything by one canonical form.
+const nozzleKey = (id) => String(id ?? '').trim().toUpperCase()
+
 function normalizeReading(reading) {
   const nozzles = {}
   for (const nr of reading.nozzle_readings ?? []) {
-    nozzles[nr.nozzle_id] = {
+    nozzles[nozzleKey(nr.nozzle_id)] = {
       opening: nr.opening,
       closing: nr.closing,
       used:    (nr.closing ?? 0) - (nr.opening ?? 0),
@@ -22,7 +26,7 @@ function normalizeReading(reading) {
 function normalizeNozzle(n) {
   return {
     id:          n.id,
-    nozzleId:    n.nozzle_id,
+    nozzleId:    nozzleKey(n.nozzle_id),
     pump:        n.pump,
     fuel:        n.fuel,
     active:      n.active,
@@ -35,6 +39,7 @@ export const useMeterStore = defineStore('meter', {
     readings: [],
     nozzles:  [],
     loading:  false,
+    saving:   false,   // add/edit/delete in flight — separate so the table isn't replaced by the loader
     error:    null,
   }),
 
@@ -78,7 +83,9 @@ export const useMeterStore = defineStore('meter', {
           ...(before ? { before } : {}),
           ...(stationId ? { station_id: stationId } : {}),
         })
-        return res.data?.closing ?? {}
+        const closing = {}
+        for (const [id, v] of Object.entries(res.data?.closing ?? {})) closing[nozzleKey(id)] = v
+        return closing
       } catch (e) {
         return {}
       }
@@ -97,7 +104,7 @@ export const useMeterStore = defineStore('meter', {
     },
 
     async createReading(payload) {
-      this.loading = true
+      this.saving = true
       try {
         const res = await meterApi.create(payload)
         const flat = normalizeReading(res.data.reading)
@@ -105,15 +112,16 @@ export const useMeterStore = defineStore('meter', {
         this.readings.sort((a, b) => a.date.localeCompare(b.date))
         return flat
       } catch (e) {
-        this.error = e?.message ?? 'Failed to save meter reading.'
+        // Surfaced via a toast by the caller — don't set this.error, which
+        // replaces the whole readings table with an error state.
         throw e
       } finally {
-        this.loading = false
+        this.saving = false
       }
     },
 
     async updateReading(id, payload) {
-      this.loading = true
+      this.saving = true
       try {
         const res = await meterApi.update(id, payload)
         const flat = normalizeReading(res.data.reading)
@@ -121,23 +129,25 @@ export const useMeterStore = defineStore('meter', {
         if (idx !== -1) this.readings[idx] = flat
         return flat
       } catch (e) {
-        this.error = e?.message ?? 'Failed to update meter reading.'
+        // Surfaced via a toast by the caller — don't set this.error, which
+        // replaces the whole readings table with an error state.
         throw e
       } finally {
-        this.loading = false
+        this.saving = false
       }
     },
 
     async deleteReading(id) {
-      this.loading = true
+      this.saving = true
       try {
         await meterApi.delete(id)
         this.readings = this.readings.filter((r) => r.id !== id)
       } catch (e) {
-        this.error = e?.message ?? 'Failed to delete meter reading.'
+        // Surfaced via a toast by the caller — don't set this.error, which
+        // replaces the whole readings table with an error state.
         throw e
       } finally {
-        this.loading = false
+        this.saving = false
       }
     },
   },
